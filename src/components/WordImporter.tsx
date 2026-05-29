@@ -123,7 +123,14 @@ export default function WordImporter({ onWordsAdded, existingWords }: WordImport
         });
 
         if (!response.ok) {
-          throw new Error("OCR 请求处理失败");
+          let errMsg = "OCR 请求处理失败";
+          try {
+            const errJson = await response.json();
+            if (errJson && errJson.error) {
+              errMsg = `${errMsg}: ${errJson.error}`;
+            }
+          } catch (_) {}
+          throw new Error(errMsg);
         }
 
         const data = await response.json();
@@ -159,7 +166,22 @@ export default function WordImporter({ onWordsAdded, existingWords }: WordImport
           showStatus(`成功识别并批量精练出 ${extracted.length} 个英文词汇，音标、中文义释及填空备用例句已直接解析生成！`, "success");
         }
       } catch (error: any) {
-        showStatus(`照片AI识词失败: ${error.message || "服务暂时不可用"}`, "error");
+        const isQuota = error.message && (
+          error.message.includes("quota") ||
+          error.message.includes("Quota") ||
+          error.message.includes("429") ||
+          error.message.includes("RESOURCE_EXHAUSTED") ||
+          error.message.includes("limit") ||
+          error.message.includes("配额已满")
+        );
+        if (isQuota) {
+          showStatus(
+            "💡 提示：今日 Gemini AI 基础免费调用配额已用完。您可以点击右上角「Settings」绑定您专属的 API Key 获得无限极速通道。当前，您可以点按上方切换为「手动粘贴」或「文件导入」方式秒速录词。系统依然会利用我们的安全备用底层字典库为您补齐好音标、中文释义和例句！",
+            "error"
+          );
+        } else {
+          showStatus(`照片AI识词失败: ${error.message || "服务暂时不可用"}`, "error");
+        }
       } finally {
         setIsProcessing(false);
       }
@@ -237,7 +259,14 @@ export default function WordImporter({ onWordsAdded, existingWords }: WordImport
       });
 
       if (!response.ok) {
-        throw new Error("模型解释词汇失败，请检查网络或配置。");
+        let errMsg = "模型解释词汇失败，服务可能处于高负载或配额已满。";
+        try {
+          const errJson = await response.json();
+          if (errJson && errJson.error) {
+            errMsg = errJson.error;
+          }
+        } catch (_) {}
+        throw new Error(errMsg);
       }
 
       const data = await response.json();
@@ -271,7 +300,84 @@ export default function WordImporter({ onWordsAdded, existingWords }: WordImport
       setCandidateEnrichedData({});
       setRawText("");
     } catch (error: any) {
-      showStatus(`解释单词生成出错: ${error.message || "请求异常"}`, "error");
+      console.warn("AI enrichment failed, initiating resilient public API & offline fallbacks:", error);
+      showStatus("💡 Gemini AI 今日免费配额调用已满。已为您启动「备用公共词典引擎 + 本地引擎」免限额极速补全中...", "info");
+
+      try {
+        const fallbacks: Word[] = [];
+        
+        for (let i = 0; i < nonDuplicated.length; i++) {
+          const w = nonDuplicated[i];
+          let fallbackItem: any = null;
+          
+          try {
+            // Attempt public free dictionary API (runs directly in browser, completely rate-limit safe)
+            const dicRes = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w.toLowerCase().trim())}`);
+            if (dicRes.ok) {
+              const dicData = await dicRes.json();
+              if (Array.isArray(dicData) && dicData.length > 0) {
+                const entry = dicData[0];
+                const cleanPhonetic = entry.phonetic || (entry.phonetics && entry.phonetics.find((p: any) => p.text)?.text) || "/.../";
+                let defText = "";
+                let sampleSentence = "";
+                
+                if (entry.meanings && entry.meanings.length > 0) {
+                  const meaning = entry.meanings[0];
+                  const pos = meaning.partOfSpeech || "";
+                  const def = meaning.definitions && meaning.definitions[0];
+                  if (def) {
+                    defText = `${pos}. ${def.definition}`;
+                    sampleSentence = def.example || "";
+                  }
+                }
+                
+                fallbackItem = {
+                  word: w,
+                  phonetic: cleanPhonetic,
+                  translation: defText || "英汉/英英对照解析",
+                  example: sampleSentence || `Please practice spelling: ${w}`,
+                  exampleTranslation: "练习拼写该词汇。"
+                };
+              }
+            }
+          } catch (apiErr) {
+            console.warn(`Public dictionary query for ${w} failed:`, apiErr);
+          }
+          
+          if (!fallbackItem) {
+            fallbackItem = {
+              word: w,
+              phonetic: "/.../",
+              translation: "（AI额度已满，可在首页面板点击 [编辑] 修改词义）",
+              example: `Practice spelling the word: ${w}`,
+              exampleTranslation: "练习拼写该词汇。"
+            };
+          }
+          
+          fallbacks.push({
+            id: `word-${Date.now()}-${i}-${Math.random()}`,
+            word: fallbackItem.word,
+            phonetic: fallbackItem.phonetic,
+            translation: fallbackItem.translation,
+            example: fallbackItem.example,
+            exampleTranslation: fallbackItem.exampleTranslation,
+            dateAdded: new Date().toISOString(),
+            source: importMode === "photo" ? "photo" : importMode === "file" ? "file" : "manual",
+            correctCount: 0,
+            wrongCount: 0,
+            streak: 0,
+            status: "new"
+          });
+        }
+        
+        onWordsAdded(fallbacks);
+        showStatus(`成功完成不限流极速导入！已添加 ${fallbacks.length} 个单词，您可在主菜单「核心词库」列表中点击「编辑」快速补充修改！`, "success");
+        setCandidateWords([]);
+        setCandidateEnrichedData({});
+        setRawText("");
+      } catch (fallbackErr: any) {
+        showStatus(`备用本地引擎处理失败: ${fallbackErr.message || "请求异常"}`, "error");
+      }
     } finally {
       setIsProcessing(false);
     }

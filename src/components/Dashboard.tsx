@@ -4,21 +4,54 @@
  */
 
 import React, { useState } from "react";
-import { Search, Volume2, Award, FileText, Layers, Trash2, ChevronDown, ChevronUp, AlertCircle, Calendar } from "lucide-react";
+import { Search, Volume2, Award, FileText, Layers, Trash2, ChevronDown, ChevronUp, AlertCircle, Calendar, Pencil, Save, X, Check } from "lucide-react";
 import { Word } from "../types";
 
 interface DashboardProps {
   words: Word[];
   onDeleteWord: (id: string) => void;
+  onEditWord: (id: string, updatedFields: Partial<Word>) => void;
   onStartDictation: (filterType: "all" | "new" | "wrong" | "mastered") => void;
 }
 
-export default function Dashboard({ words, onDeleteWord, onStartDictation }: DashboardProps) {
+export default function Dashboard({ words, onDeleteWord, onEditWord, onStartDictation }: DashboardProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "new" | "learning" | "mastered" | "wrong">("all");
   const [sourceFilter, setSourceFilter] = useState<"all" | "manual" | "file" | "photo">("all");
   const [sortBy, setSortBy] = useState<"date" | "alphabetical">("date");
   const [expandedWordId, setExpandedWordId] = useState<string | null>(null);
+
+  const [editingWordId, setEditingWordId] = useState<string | null>(null);
+  const [editPhonetic, setEditPhonetic] = useState("");
+  const [editTranslation, setEditTranslation] = useState("");
+  const [editExample, setEditExample] = useState("");
+  const [editExampleTranslation, setEditExampleTranslation] = useState("");
+
+  const startEditing = (w: Word, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingWordId(w.id);
+    setEditPhonetic(w.phonetic || "");
+    setEditTranslation(w.translation || "");
+    setEditExample(w.example || "");
+    setEditExampleTranslation(w.exampleTranslation || "");
+    setExpandedWordId(w.id); // Expand it so edit fields are fully shown inside visual grid
+  };
+
+  const cancelEditing = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingWordId(null);
+  };
+
+  const saveEdit = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    onEditWord(id, {
+      phonetic: editPhonetic,
+      translation: editTranslation,
+      example: editExample,
+      exampleTranslation: editExampleTranslation
+    });
+    setEditingWordId(null);
+  };
 
   // Play audio utilizing native Speech Synthesis
   const playAudio = (text: string, e: React.MouseEvent) => {
@@ -279,6 +312,79 @@ export default function Dashboard({ words, onDeleteWord, onStartDictation }: Das
                 );
               }
 
+              const isEditing = editingWordId === w.id;
+
+              if (isEditing) {
+                return (
+                  <div 
+                    key={w.id} 
+                    onClick={(e) => e.stopPropagation()}
+                    className="py-4 px-4 bg-indigo-50/40 border border-indigo-100 rounded-3xl my-2 space-y-3 block animate-fadeIn"
+                  >
+                    <div className="flex items-center justify-between border-b border-indigo-100 pb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-extrabold text-indigo-700 font-mono tracking-wide">编辑单词：{w.word}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={(e) => saveEdit(w.id, e)}
+                          className="px-2.5 py-1 text-xs bg-indigo-600 font-semibold hover:bg-indigo-700 text-white rounded-lg flex items-center gap-1 transition-all cursor-pointer"
+                          title="保存修改"
+                        >
+                          <Check className="w-3.5 h-3.5" /> 保存
+                        </button>
+                        <button
+                          onClick={cancelEditing}
+                          className="px-2.5 py-1 text-xs border border-slate-200 font-semibold text-slate-600 hover:bg-slate-100 bg-white rounded-lg flex items-center gap-1 transition-all cursor-pointer"
+                          title="取消"
+                        >
+                          <X className="w-3.5 h-3.5" /> 取消
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      <div className="space-y-1">
+                        <label className="block text-[10px] font-bold text-slate-400 uppercase">单词音标 (Phonetic)</label>
+                        <input
+                          type="text"
+                          value={editPhonetic}
+                          onChange={(e) => setEditPhonetic(e.target.value)}
+                          className="w-full text-xs p-2 border border-slate-200 rounded-lg bg-white focus:outline-hidden focus:ring-1 focus:ring-indigo-300"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[10px] font-bold text-slate-400 uppercase">中文释义 (Translation)</label>
+                        <input
+                          type="text"
+                          value={editTranslation}
+                          onChange={(e) => setEditTranslation(e.target.value)}
+                          className="w-full text-xs p-2 border border-slate-200 rounded-lg bg-white focus:outline-hidden focus:ring-1 focus:ring-indigo-300"
+                        />
+                      </div>
+                      <div className="space-y-1 md:col-span-2">
+                        <label className="block text-[10px] font-bold text-slate-400 uppercase">英文记忆例句 (Example Sentence)</label>
+                        <textarea
+                          rows={2}
+                          value={editExample}
+                          onChange={(e) => setEditExample(e.target.value)}
+                          className="w-full text-xs p-2 border border-slate-200 rounded-lg bg-white focus:outline-hidden focus:ring-1 focus:ring-indigo-300"
+                        />
+                      </div>
+                      <div className="space-y-1 md:col-span-2">
+                        <label className="block text-[10px] font-bold text-slate-400 uppercase">例句中文对照 (Sentence Translation)</label>
+                        <input
+                          type="text"
+                          value={editExampleTranslation}
+                          onChange={(e) => setEditExampleTranslation(e.target.value)}
+                          className="w-full text-xs p-2 border border-slate-200 rounded-lg bg-white focus:outline-hidden focus:ring-1 focus:ring-indigo-300"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
               return (
                 <div 
                   key={w.id} 
@@ -301,6 +407,13 @@ export default function Dashboard({ words, onDeleteWord, onStartDictation }: Das
                         title="标准英语发音"
                       >
                         <Volume2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={(e) => startEditing(w, e)}
+                        className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-full transition-all"
+                        title="编辑词条"
+                      >
+                        <Pencil className="w-4 h-4" />
                       </button>
                       <button
                         onClick={(e) => {

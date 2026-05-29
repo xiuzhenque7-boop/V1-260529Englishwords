@@ -50,6 +50,10 @@ export default function App() {
     setWords(prev => prev.filter(w => w.id !== id));
   };
 
+  const handleEditWord = (id: string, updatedFields: Partial<Word>) => {
+    setWords(prev => prev.map(w => w.id === id ? { ...w, ...updatedFields } : w));
+  };
+
   const handleResetWrongCount = (id: string) => {
     setWords(prev => prev.map(w => {
       if (w.id === id) {
@@ -230,6 +234,7 @@ export default function App() {
               <Dashboard
                 words={words}
                 onDeleteWord={handleDeleteWord}
+                onEditWord={handleEditWord}
                 onStartDictation={handleStartPresetDictation}
               />
             )}
